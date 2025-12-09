@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Tokyo Trip</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <!-- Leaflet CSS & JS (Open Source Map) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- Config for Tailwind to mimic iOS colors -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        ios: {
+                            bg: '#F2F2F7',
+                            card: '#FFFFFF',
+                            blue: '#007AFF',
+                            red: '#FF3B30',
+                            gray: '#8E8E93',
+                            sakura: '#FF99AC', // Custom Tokyo Accent
+                            sakuraDark: '#E06A80'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* iOS-like Scrolling & Behavior */
+        body {
+            -webkit-tap-highlight-color: transparent;
+            -webkit-touch-callout: none;
+            background-color: #F2F2F7;
+            font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+            overscroll-behavior-y: none; /* Prevent pull-to-refresh on mobile */
+        }
+        
+        /* Hide Scrollbar but allow scrolling */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Modal Transitions */
+        .modal-enter-active, .modal-leave-active {
+            transition: all 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+        }
+        .modal-enter-from, .modal-leave-to {
+            transform: translateY(100%);
+            opacity: 0;
+        }
+        
+        /* Fade transition */
+        .fade-enter-active, .fade-leave-active {
+            transition: opacity 0.2s ease;
+        }
+        .fade-enter-from, .fade-leave-to {
+            opacity: 0;
+        }
+
+        /* Expand transition for details */
+        .expand-enter-active, .expand-leave-active {
+            transition: all 0.3s ease-out;
+            max-height: 500px;
+            opacity: 1;
+            overflow: hidden;
+        }
+        .expand-enter-from, .expand-leave-to {
+            max-height: 0;
+            opacity: 0;
+        }
+
+        /* Timeline connector line */
+        .timeline-line::before {
+            content: '';
+            position: absolute;
+            top: 2rem;
+            bottom: -1rem;
+            left: 15px;
+            width: 2px;
+            background-color: #E5E7EB;
+            z-index: 0;
+        }
+        
+        .last-item .timeline-line::before {
+            display: none;
+        }
+
+        /* iOS Input Styles */
+        input, textarea, select {
+            font-size: 16px; /* Prevent zoom on focus */
+        }
+
+        /* Custom Marker Styles */
+        .custom-div-icon {
+            background: transparent;
+            border: none;
+        }
+        .marker-pin {
+            width: 30px;
+            height: 30px;
+            border-radius: 50% 50% 50% 0;
+            background: #FF99AC;
+            position: absolute;
+            transform: rotate(-45deg);
+            left: 50%;
+            top: 50%;
+            margin: -15px 0 0 -15px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+            border: 2px solid white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .marker-pin::after {
+            content: '';
+            width: 14px;
+            height: 14px;
+            margin: 6px 0 0 6px; /* center adjustments */
+            background: #fff;
+            position: absolute;
+            border-radius: 50%;
+        }
+        .marker-number {
+            position: absolute;
+            top: -2px;
+            left: 8px;
+            font-size: 12px;
+            font-weight: bold;
+            color: #333;
+            transform: rotate(45deg);
+            z-index: 10;
+        }
+
+        /* User Location Pulsing Dot */
+        .user-location-marker {
+            background-color: #007AFF;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            border: 2px solid white;
+            box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.3);
+            animation: pulse-blue 2s infinite;
+        }
+        @keyframes pulse-blue {
+            0% {
+                box-shadow: 0 0 0 0 rgba(0, 122, 255, 0.7);
+            }
+            70% {
+                box-shadow: 0 0 0 10px rgba(0, 122, 255, 0);
+            }
+            100% {
+                box-shadow: 0 0 0 0 rgba(0, 122, 255, 0);
+            }
+        }
+        
+        /* Loading Shimmer */
+        @keyframes shimmer {
+            0% { background-position: -200% 0; }
+            100% { background-position: 200% 0; }
+        }
+        .animate-shimmer {
+            background: linear-gradient(90deg, #f0f9ff 25%, #e0f2fe 50%, #f0f9ff 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.5s infinite;
+        }
+    </style>
+</head>
+<body class="text-gray-900 h-screen overflow-hidden select-none">
+
+<div id="app" class="h-full flex flex-col relative">
+
+    <!-- Top Navigation / Header -->
+    <header class="pt-safe-top bg-white/80 backdrop-blur-md border-b border-gray-200 sticky top-0 z-20 pb-2 flex-shrink-0">
+        <div class="px-5 pt-12 pb-2 flex justify-between items-center">
+            <div>
+                <h2 class="text-xs font-semibold text-ios-sakuraDark uppercase tracking-wide">TOKYO TRIP</h2>
+                <h1 class="text-2xl font-bold tracking-tight text-gray-900 flex items-center">
+                    Itinerary
+                    <span class="ml-2 text-sm font-normal text-gray-400 bg-gray-100 px-2 py-0.5 rounded-md">Depart: {{ settings.startDate }}</span>
+                </h1>
+            </div>
+            <div class="flex space-x-2">
+                <!-- Travel Info Icon (NEW) -->
+                <button @click="openTravelInfoModal" class="w-10 h-10 rounded-full bg-white flex items-center justify-center text-ios-sakuraDark border border-gray-100 active:bg-gray-100 transition shadow-sm">
+                    <i class="ph-bold ph-notebook text-xl"></i>
+                </button>
+
+                <!-- Toggle Map/List View -->
+                <button @click="toggleView" class="w-10 h-10 rounded-full flex items-center justify-center transition shadow-sm border border-gray-100"
+                    :class="isMapView ? 'bg-ios-blue text-white' : 'bg-gray-100 text-ios-gray'">
+                    <i :class="isMapView ? 'ph-bold ph-list-dashes' : 'ph-bold ph-map-trifold'" class="text-xl"></i>
+                </button>
+
+                <button @click="openSettingsModal" class="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-ios-gray active:bg-gray-200 transition">
+                    <i class="ph-bold ph-gear text-xl"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Day Selector Tabs (Horizontal Scrollable) -->
+        <div class="mt-2 px-4 flex space-x-3 overflow-x-auto no-scrollbar pb-2 items-center">
+            <button 
+                v-for="(dayObj, index) in computedDays" 
+                :key="index"
+                @click="changeDay(index)"
+                class="flex-shrink-0 flex flex-col items-center justify-center w-16 h-16 rounded-2xl transition-all duration-300 border"
+                :class="currentDay === index ? 'bg-ios-sakura border-ios-sakura text-white shadow-md transform scale-105' : 'bg-white border-gray-100 text-gray-400'"
+            >
+                <span class="text-[10px] font-medium opacity-80">Day {{ index + 1 }}</span>
+                <span class="text-sm font-bold">{{ dayObj.dateStr }}</span>
+            </button>
+            
+             <button @click="addDay" class="flex-shrink-0 w-10 h-16 rounded-2xl border-2 border-dashed border-gray-200 text-gray-300 flex items-center justify-center active:bg-gray-50">
+                <i class="ph-bold ph-plus"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 relative overflow-hidden z-10">
+        
+        <!-- List View -->
+        <div v-show="!isMapView" class="h-full overflow-y-auto overflow-x-hidden p-5 pb-32 no-scrollbar">
+            <!-- Day Header & Weather Info -->
+            <div class="mb-5">
+                 <h3 class="text-xl font-bold text-gray-800">{{ getFullDate(currentDay) }}</h3>
+                 <p class="text-sm text-gray-500 mb-3">{{ getWeekday(currentDay) }}</p>
+
+                 <!-- DAILY WEATHER CARD -->
+                 <div v-if="dailyWeather" class="bg-gradient-to-r from-blue-50 to-blue-100/50 rounded-2xl p-4 flex items-center justify-between shadow-sm border border-blue-100">
+                    <div class="flex items-center space-x-3">
+                        <div class="w-12 h-12 flex items-center justify-center text-blue-500 bg-white rounded-full shadow-sm text-3xl">
+                             <i :class="getWeatherIcon(dailyWeather.weathercode)"></i>
+                        </div>
+                        <div>
+                            <div class="text-xs text-gray-500 font-medium uppercase tracking-wide">
+                                <i class="ph-fill ph-map-pin mr-0.5"></i>
+                                {{ dailyWeather.locationName || 'Tokyo' }}
+                            </div>
+                            <!-- Explicitly used ° for Fahrenheit per request -->
+                            <div class="text-xl font-bold text-gray-800">
+                                {{ Math.round(dailyWeather.temperature_2m_max) }}° / {{ Math.round(dailyWeather.temperature_2m_min) }}°
+                            </div>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-[10px] text-gray-400 font-bold uppercase">Feels Like</div>
+                        <div class="text-sm font-semibold text-gray-600">
+                            {{ Math.round(dailyWeather.apparent_temperature_max) }}° ~ {{ Math.round(dailyWeather.apparent_temperature_min) }}°
+                        </div>
+                    </div>
+                 </div>
+                 
+                 <!-- Loading State for Weather -->
+                 <div v-else-if="isLoadingDailyWeather" class="bg-gray-50 rounded-2xl p-4 flex items-center justify-center animate-pulse h-[82px]">
+                    <span class="text-xs text-gray-400">Loading weather...</span>
+                 </div>
+                 
+                 <!-- No Weather Data State -->
+                 <div v-else class="bg-gray-50 rounded-2xl p-4 flex items-center justify-between h-[82px]">
+                    <span class="text-xs text-gray-400">No weather data</span>
+                    <button @click="forceRefreshWeather" class="text-xs text-ios-blue font-medium">Retry</button>
+                 </div>
+            </div>
+    
+            <div v-if="filteredEvents.length === 0" class="flex flex-col items-center justify-center h-48 text-gray-400">
+                <i class="ph ph-airplane-tilt text-5xl mb-3 opacity-30"></i>
+                <p>No events scheduled for this day</p>
+                <button @click="openAddModal" class="mt-4 text-ios-sakura text-sm font-medium">
+                    + Add First Event
+                </button>
+            </div>
+    
+            <div class="space-y-0">
+                <div 
+                    v-for="(event, index) in filteredEvents" 
+                    :key="event.id"
+                    class="relative pl-10 py-3 group"
+                    :class="{ 'last-item': index === filteredEvents.length - 1 }"
+                >
+                    <!-- Timeline Line Container -->
+                    <div class="timeline-line absolute left-0 top-0 bottom-0 w-10"></div>
+                    
+                    <!-- Timeline Dot -->
+                    <div class="absolute left-2 top-6 w-3 h-3 rounded-full border-2 border-white shadow-sm z-10 flex items-center justify-center text-white text-[8px]"
+                         :class="getCategoryColor(event.category)">
+                         <i v-if="event.category === 'flight'" class="ph-bold ph-airplane"></i>
+                    </div>
+    
+                    <!-- Card -->
+                    <div @click="editEvent(event)" class="bg-white p-4 rounded-2xl shadow-sm active:scale-[0.98] transition-transform duration-200 border border-gray-50/50">
+                        <div class="flex justify-between items-start mb-1">
+                            
+                            <!-- Time Display -->
+                            <div class="flex items-start">
+                                <div class="flex flex-col">
+                                    <span class="text-sm font-semibold text-ios-sakuraDark font-mono">{{ formatTime(event.time) }}</span>
+                                    <!-- Show Arrival Time if Flight -->
+                                    <span v-if="event.category === 'flight' && event.arrivalTime" class="text-xs text-gray-400 font-mono mt-0.5">
+                                        ↓ {{ formatTime(event.arrivalTime) }}
+                                    </span>
+                                </div>
+                                <!-- Transport Icon Next to Time -->
+                                <div v-if="event.transport && event.transport !== 'none'" class="ml-2 flex items-center justify-center w-5 h-5 rounded-md bg-gray-100 text-gray-500" title="Transport">
+                                    <i :class="getTransportIcon(event.transport)" class="text-xs"></i>
+                                </div>
+                            </div>
+
+                            <div class="flex space-x-2">
+                                <!-- Gemini Smart Search Button (UPDATED) -->
+                                <button 
+                                    @click.stop="openGemini(event)"
+                                    class="w-8 h-8 flex items-center justify-center rounded-full transition-colors active:scale-90"
+                                    :class="(event.location || event.title) ? 'bg-indigo-50 text-indigo-500' : 'text-gray-200'"
+                                    :disabled="!event.location && !event.title"
+                                >
+                                     <i class="ph-fill ph-sparkle text-lg"></i>
+                                </button>
+
+                                <!-- Shopping Indicator Toggle Button -->
+                                <button 
+                                    @click.stop="toggleShoppingList(event.id)"
+                                    class="w-8 h-8 flex items-center justify-center rounded-full transition-colors active:scale-90"
+                                    :class="hasShoppingItems(event) ? (isListExpanded(event.id) ? 'bg-purple-100 text-purple-600' : 'bg-purple-50 text-purple-500') : 'text-gray-200'"
+                                    :disabled="!hasShoppingItems(event)"
+                                >
+                                     <i class="ph-fill ph-shopping-bag text-lg"></i>
+                                </button>
+
+                                <button @click.stop="openGoogleMap(event.location)" class="w-8 h-8 flex items-center justify-center rounded-full bg-blue-50 text-ios-blue active:bg-blue-100 transition">
+                                    <i class="ph-fill ph-navigation-arrow text-lg"></i>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="flex items-center gap-2 mb-1">
+                            <h3 class="text-lg font-bold text-gray-800 leading-tight">{{ event.title }}</h3>
+                            <!-- Flight Number Badge -->
+                            <span v-if="event.category === 'flight' && event.flightNumber" class="bg-blue-100 text-blue-600 text-[10px] font-bold px-1.5 py-0.5 rounded-md">
+                                {{ event.flightNumber }}
+                            </span>
+                        </div>
+                        
+                        <!-- Shopping List Preview (Collapsible) -->
+                         <transition name="expand">
+                            <div v-if="isListExpanded(event.id) && hasShoppingItems(event)" class="mt-2 bg-purple-50/50 rounded-xl p-3 space-y-1 border border-purple-100">
+                                 <div class="text-[10px] font-bold text-purple-400 mb-1 uppercase tracking-wider">
+                                    <i class="ph-bold ph-shopping-bag mr-0.5"></i> Shopping List
+                                 </div>
+                                 <div v-for="(item, idx) in event.shoppingList" :key="idx" class="flex items-start text-xs text-gray-600">
+                                    <i class="ph-fill ph-check-circle text-purple-400 mr-1.5 mt-0.5 flex-shrink-0"></i>
+                                    <span>{{ item.text }}</span>
+                                 </div>
+                            </div>
+                        </transition>
+
+                        <div class="flex items-center justify-between mt-2">
+                            <div class="flex items-center text-gray-500 text-sm flex-1 mr-2">
+                                <i class="ph-fill ph-map-pin mr-1 text-gray-400 flex-shrink-0"></i>
+                                <span class="truncate">{{ event.location }}</span>
+                            </div>
+                        </div>
+    
+                        <p v-if="event.note" class="text-gray-400 text-xs bg-gray-50 p-2 rounded-lg mt-2">
+                            {{ event.note }}
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Map View Container -->
+        <div v-show="isMapView" class="h-full w-full relative">
+            <div id="map" class="h-full w-full z-0"></div>
+            
+            <!-- Map Overlay Controls -->
+            <div class="absolute bottom-24 right-4 z-[500] flex flex-col space-y-2">
+                <button @click="locateUser" class="w-12 h-12 bg-white rounded-xl shadow-lg flex items-center justify-center text-ios-blue active:bg-gray-100">
+                    <i class="ph-fill ph-crosshair text-xl"></i>
+                </button>
+            </div>
+
+            <!-- Loading Indicator for Map -->
+             <div v-if="isMapLoading" class="absolute inset-0 z-[600] bg-white/80 backdrop-blur-sm flex items-center justify-center">
+                <div class="flex flex-col items-center">
+                    <i class="ph-bold ph-spinner animate-spin text-3xl text-ios-sakura mb-2"></i>
+                    <span class="text-sm font-bold text-gray-500">Loading Map...</span>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Floating Action Button (Only on List View) -->
+    <div v-show="!isMapView" class="absolute bottom-8 right-6 z-30">
+        <button 
+            @click="openAddModal"
+            class="w-14 h-14 rounded-full bg-ios-sakura text-white shadow-lg shadow-ios-sakura/40 flex items-center justify-center active:scale-90 transition-transform duration-200"
+        >
+            <i class="ph-bold ph-plus text-2xl"></i>
+        </button>
+    </div>
+
+    <!-- Edit/Add Event Modal -->
+    <transition name="modal">
+        <div v-if="showModal" class="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+            <div @click="closeModal" class="absolute inset-0 bg-black/30 backdrop-blur-sm transition-opacity"></div>
+            <div class="bg-white w-full sm:w-[400px] rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl relative z-50 max-h-[90vh] overflow-y-auto">
+                <div class="w-12 h-1.5 bg-gray-200 rounded-full mx-auto mb-6"></div>
+                <h3 class="text-xl font-bold mb-6 text-center">
+                    {{ isEditing ? 'Edit Event' : 'New Event' }}
+                    <span class="block text-xs font-normal text-gray-400 mt-1">{{ getFullDate(currentDay) }}</span>
+                </h3>
+
+                <div class="space-y-4">
+                    <!-- Title -->
+                    <div>
+                        <label class="block text-xs font-bold text-gray-400 uppercase mb-1">Title</label>
+                        <input v-model="form.title" type="text" placeholder="e.g. Akihabara Shopping" class="w-full bg-gray-100 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-ios-sakura/50 transition">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <!-- Category Select -->
+                        <div class="col-span-1">
+                            <label class="block text-xs font-bold text-gray-400 uppercase mb-1">Category</label>
+                            <select v-model="form.category" class="w-full bg-gray-100 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-ios-sakura/50 transition appearance-none">
+                                <option value="sightseeing">Sightseeing</option>
+                                <option value="accommodation">Accommodation</option>
+                                <option value="food">Food</option>
+                                <option value="shopping">Shopping</option>
+                                <option value="flight">Flight</option>
+                                <option value="other">Other</option>
+                            </select>
+                        </div>
+
+                         <!-- Time Input (Changes label based on category) -->
+                         <div class="col-span-1">
+                            <label class="block text-xs font-bold text-gray-400 uppercase mb-1">
+                                {{ form.category === 'flight' ? 'Departure Time' : 'Time' }}
+                            </label>
+                            <input v-model="form.time" type="time" class="w-full bg-gray-100 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-ios-sakura/50 transition appearance-none">
+                        </div>
+                    </div>
+
+                    <!-- TRANSPORT SELECTOR (NEW) -->
+                    <div v-if="form.category !== 'flight'">
+                        <label class="block text-xs font-bold text-gray-400 uppercase mb-2">Transport Mode</label>
+                        <div class="flex space-x-2 overflow-x-auto no-scrollbar pb-1">
+                            <button 
+                                v-for="mode in transportModes" 
+                                :key="mode.value"
+                                @click="form.transport = mode.value"
+                                class="flex-shrink-0 flex flex-col items-center justify-center w-14 h-14 rounded-xl border transition-all"
+                                :class="form.transport === mode.value ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-400 border-gray-100'"
+                            >
+                                <i :class="mode.icon" class="text-xl mb-1"></i>
+                                <span class="text-[10px]">{{ mode.label }}</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- FLIGHT EXTRA FIELDS (Conditional) -->
+                    <transition name="expand">
+                        <div v-if="form.category === 'flight'" class="bg-blue-50/50 p-4 rounded-xl border border-blue-100 space-y-4">
+                            <h4 class="text-xs font-bold text-blue-500 uppercase flex items-center">
+                                <i class="ph-bold ph-airplane-tilt mr-1"></i> Flight Details
+                            </h4>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-400 uppercase mb-1">Flight No.</label>
+                                    <input v-model="form.flightNumber" type="text" placeholder="e.g. JL96" class="w-full bg-white rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400/50 transition">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-400 uppercase mb-1">Arrival Time</label>
+                                    <input v-model="form.arrivalTime" type="time" class="w-full bg-white rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400/50 transition appearance-none">
+                                </div>
+                            </div>
+                        </div>
+                    </transition>
+
+                    <!-- Location -->
+                    <div>
+                        <label class="block text-xs font-bold text-gray-400 uppercase mb-1">Location</label>
+                        <div class="relative">
+                            <i class="ph-fill ph-map-pin absolute left-4 top-3.5 text-gray-400"></i>
+                            <input v-model="form.location" type="text" placeholder="e.g. Skytree, Tokyo" class="w-full bg-gray-100 rounded-xl pl-10 pr-4 py-3 focus:outline-none focus:ring-2 focus:ring-ios-sakura/50 transition">
+                        </div>
+                        <p class="text-[10px] text-gray-400 mt-1 pl-1">Enter location to enable smart search <i class="ph-fill ph-sparkle text-indigo-400"></i> on the card.</p>
+                    </div>
+
+                    <!-- SHOPPING LIST EXTRA FIELDS (Always Available now) -->
+                    <div class="bg-purple-50/50 p-4 rounded-xl border border-purple-100 space-y-3">
+                        <h4 class="text-xs font-bold text-purple-500 uppercase flex items-center">
+                            <i class="ph-bold ph-shopping-bag mr-1"></i> Shopping List
+                        </h4>
+                        
+                        <!-- Add Item Input -->
+                        <div class="flex space-x-2">
+                            <input 
+                                v-model="newShoppingItem" 
+                                @keyup.enter="addShoppingItem"
+                                type="text" 
+                                placeholder="Add item..." 
+                                class="flex-1 bg-white rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-400/50 transition text-sm"
+                            >
+                            <button 
+                                @click="addShoppingItem"
+                                class="bg-purple-500 text-white w-10 h-10 rounded-xl flex items-center justify-center active:bg-purple-600 transition"
+                            >
+                                <i class="ph-bold ph-plus"></i>
+                            </button>
+                        </div>
+
+                        <!-- List -->
+                        <ul v-if="form.shoppingList && form.shoppingList.length > 0" class="space-y-2">
+                            <li v-for="(item, idx) in form.shoppingList" :key="idx" class="flex items-center justify-between bg-white p-2 rounded-lg border border-purple-100/50">
+                                <span class="text-sm text-gray-700 ml-1">{{ item.text }}</span>
+                                <button @click="removeShoppingItem(idx)" class="text-gray-400 hover:text-red-500 p-1">
+                                    <i class="ph-bold ph-trash"></i>
+                                </button>
+                            </li>
+                        </ul>
+                        <p v-else class="text-xs text-gray-400 text-center py-2">No items in list</p>
+                    </div>
+
+                    <!-- Note -->
+                    <div>
+                        <label class="block text-xs font-bold text-gray-400 uppercase mb-1">Note (Short)</label>
+                        <textarea v-model="form.note" rows="2" placeholder="Notes..." class="w-full bg-gray-100 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-ios-sakura/50 transition resize-none"></textarea>
+                    </div>
+
+                    <!-- Action Buttons -->
+                    <div class="flex space-x-3 mt-4 pt-2">
+                        <button v-if="isEditing" @click="deleteEvent" class="flex-1 bg-red-50 text-red-500 py-3.5 rounded-xl font-semibold active:scale-95 transition">
+                            Delete
+                        </button>
+                        <button @click="saveEvent" class="flex-[2] bg-ios-sakura text-white py-3.5 rounded-xl font-semibold shadow-lg shadow-ios-sakura/30 active:scale-95 transition">
+                            {{ isEditing ? 'Update' : 'Save' }}
+                        </button>
+                    </div>
+                </div>
+                <button @click="closeModal" class="absolute top-4 right-4 p-2 text-gray-400 hover:text-gray-600">
+                    <i class="ph-bold ph-x text-xl"></i>
+                </button>
+            </div>
+        </div>
+    </transition>
+
+    <!-- Travel Info Hub Modal (Updated Logic) -->
+    <transition name="modal">
+        <div v-if="showTravelInfoModal" class="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+            <div @click="closeTravelInfoModal" class="absolute inset-0 bg-black/30 backdrop-blur-sm transition-opacity"></div>
+            <div class="bg-white w-full sm:w-[95%] max-w-[500px] h-[85vh] rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl relative z-50 flex flex-col">
+                
+                <div class="w-12 h-1.5 bg-gray-200 rounded-full mx-auto mb-4"></div>
+                
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-2xl font-bold text-gray-800">
+                        {{ isEditingTravelInfo ? 'Edit Travel Info' : 'Travel Guidebook' }}
+                    </h3>
+                    
+                    <div class="flex items-center space-x-2">
+                        <!-- Toggle Edit Button (If in Viewer Mode) -->
+                        <button 
+                            v-if="!isEditingTravelInfo"
+                            @click="isEditingTravelInfo = true" 
+                            class="text-xs font-bold text-ios-blue px-3 py-1.5 bg-blue-50 rounded-full hover:bg-blue-100 transition"
+                        >
+                            Edit
+                        </button>
+                        <!-- Done Button (If in Edit Mode) -->
+                        <button 
+                            v-if="isEditingTravelInfo"
+                            @click="isEditingTravelInfo = false" 
+                            class="text-xs font-bold text-white px-3 py-1.5 bg-ios-blue rounded-full hover:bg-blue-600 transition"
+                        >
+                            Done
+                        </button>
+
+                        <button @click="closeTravelInfoModal" class="text-gray-400 hover:text-gray-600 bg-gray-100 p-2 rounded-full">
+                            <i class="ph-bold ph-x"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Tabs -->
+                <div class="flex space-x-2 bg-gray-100 p-1 rounded-xl mb-4">
+                    <button 
+                        v-for="tab in ['transport', 'hotel', 'places', 'shopping']" 
+                        :key="tab"
+                        @click="activeInfoTab = tab"
+                        class="flex-1 py-2 rounded-lg text-xs font-bold uppercase transition-all flex flex-col items-center justify-center gap-1"
+                        :class="activeInfoTab === tab ? 'bg-white text-ios-sakuraDark shadow-sm' : 'text-gray-400 hover:text-gray-600'"
+                    >
+                        <i v-if="tab === 'transport'" class="ph-bold ph-airplane-tilt text-lg"></i>
+                        <i v-if="tab === 'hotel'" class="ph-bold ph-bed text-lg"></i>
+                        <i v-if="tab === 'places'" class="ph-bold ph-map-pin text-lg"></i>
+                        <i v-if="tab === 'shopping'" class="ph-bold ph-shopping-bag text-lg"></i>
+                        <span>{{ getTabLabel(tab) }}</span>
+                    </button>
+                </div>
+
+                <!-- Content Area -->
+                <div class="flex-1 overflow-y-auto no-scrollbar space-y-4 pb-20">
+                    
+                    <!-- Empty State -->
+                    <div v-if="!isEditingTravelInfo && travelInfo[activeInfoTab].length === 0" class="flex flex-col items-center justify-center h-48 text-gray-400">
+                        <i class="ph-duotone ph-notebook text-4xl mb-2 opacity-30"></i>
+                        <p class="text-sm">No Data</p>
+                        <button @click="isEditingTravelInfo = true" class="mt-2 text-xs text-ios-blue">Tap Edit to Add</button>
+                    </div>
+
+                    <!-- Transport List -->
+                    <div v-if="activeInfoTab === 'transport'">
+                        <div v-for="(item, idx) in travelInfo.transport" :key="idx" 
+                             class="p-4 rounded-xl border mb-3 relative group transition-all"
+                             :class="item.checked ? 'bg-gray-100 border-gray-200 opacity-60 grayscale' : 'bg-blue-50/50 border-blue-100'">
+                            
+                            <div class="flex justify-between items-start mb-2">
+                                <div>
+                                    <div class="text-xs text-blue-500 font-bold uppercase">{{ item.company }}</div>
+                                    <div class="text-lg font-bold text-gray-800">{{ item.number }}</div>
+                                </div>
+                                <!-- Edit Mode: Delete Button -->
+                                <button v-if="isEditingTravelInfo" @click="removeInfoItem('transport', idx)" class="text-gray-400 hover:text-red-500 p-1">
+                                    <i class="ph-bold ph-trash"></i>
+                                </button>
+                                <!-- Read Mode: Check Button -->
+                                <button v-else @click="toggleCheck('transport', idx)" class="p-1 rounded-full transition-colors active:scale-90" :class="item.checked ? 'text-green-500' : 'text-gray-300 hover:text-gray-400'">
+                                    <i :class="item.checked ? 'ph-fill ph-check-circle' : 'ph-bold ph-circle'" class="text-2xl"></i>
+                                </button>
+                            </div>
+                            <div class="flex items-center justify-between text-sm text-gray-700 mb-2">
+                                <div class="flex-1">
+                                    <div class="text-xs text-gray-400">Dep</div>
+                                    <div class="font-bold">{{ item.depTime }}</div>
+                                    <div class="text-xs truncate">{{ item.depPlace }}</div>
+                                </div>
+                                <div class="px-2 text-blue-300"><i class="ph-bold ph-arrow-right"></i></div>
+                                <div class="flex-1 text-right">
+                                    <div class="text-xs text-gray-400">Arr</div>
+                                    <div class="font-bold">{{ item.arrTime }}</div>
+                                    <div class="text-xs truncate">{{ item.arrPlace }}</div>
+                                </div>
+                            </div>
+                            <div v-if="item.note" class="text-xs text-gray-500 bg-white/60 p-2 rounded-lg mt-2">{{ item.note }}</div>
+                        </div>
+                        
+                        <!-- Add Form (Only visible in Edit Mode) -->
+                        <div v-if="isEditingTravelInfo" class="bg-white border-2 border-dashed border-gray-200 rounded-xl p-4 shadow-sm">
+                            <div class="text-xs font-bold text-gray-400 mb-2 uppercase">Add Transport Info</div>
+                            <div class="grid grid-cols-2 gap-2 mb-2">
+                                <input v-model="newTransport.company" placeholder="Carrier/Company" class="bg-gray-50 p-2 rounded-lg text-sm outline-none">
+                                <input v-model="newTransport.number" placeholder="No." class="bg-gray-50 p-2 rounded-lg text-sm outline-none">
+                            </div>
+                            <div class="grid grid-cols-2 gap-2 mb-2">
+                                <input v-model="newTransport.depPlace" placeholder="From" class="bg-gray-50 p-2 rounded-lg text-sm outline-none">
+                                <input v-model="newTransport.depTime" type="time" class="bg-gray-50 p-2 rounded-lg text-sm outline-none">
+                            </div>
+                            <div class="grid grid-cols-2 gap-2 mb-2">
+                                <input v-model="newTransport.arrPlace" placeholder="To" class="bg-gray-50 p-2 rounded-lg text-sm outline-none">
+                                <input v-model="newTransport.arrTime" type="time" class="bg-gray-50 p-2 rounded-lg text-sm outline-none">
+                            </div>
+                            <textarea v-model="newTransport.note" rows="1" placeholder="Notes..." class="w-full bg-gray-50 p-2 rounded-lg text-sm outline-none mb-2"></textarea>
+                            <button @click="addInfoItem('transport')" class="w-full bg-blue-500 text-white py-2 rounded-lg font-bold text-sm hover:bg-blue-600 transition">Add</button>
+                        </div>
+                    </div>
+
+                    <!-- Hotel List -->
+                    <div v-if="activeInfoTab === 'hotel'">
+                        <div v-for="(item, idx) in travelInfo.hotel" :key="idx" 
+                             class="p-4 rounded-xl border mb-3 relative transition-all"
+                             :class="item.checked ? 'bg-gray-100 border-gray-200 opacity-60 grayscale' : 'bg-indigo-50/50 border-indigo-100'">
+                            
+                            <div class="flex justify-between items-start mb-1">
+                                <div class="text-lg font-bold text-gray-800">{{ item.name }}</div>
+                                <!-- Edit Mode: Delete Button -->
+                                <button v-if="isEditingTravelInfo" @click="removeInfoItem('hotel', idx)" class="text-gray-400 hover:text-red-500 p-1">
+                                    <i class="ph-bold ph-trash"></i>
+                                </button>
+                                <!-- Read Mode: Check Button -->
+                                <button v-else @click="toggleCheck('hotel', idx)" class="p-1 rounded-full transition-colors active:scale-90" :class="item.checked ? 'text-green-500' : 'text-gray-300 hover:text-gray-400'">
+                                    <i :class="item.checked ? 'ph-fill ph-check-circle' : 'ph-bold ph-circle'" class="text-2xl"></i>
+                                </button>
+                            </div>
+                            <div class="flex space-x-4 text-xs text-gray-600 mb-2">
+                                <div><span class="text-indigo-400 font-bold">IN</span> {{ item.checkIn }}</div>
+                                <div><span class="text-indigo-400 font-bold">OUT</span> {{ item.checkOut }}</div>
+                            </div>
+                            <div class="space-y-1 text-xs text-gray-500">
+                                <div v-if="item.address"><i class="ph-fill ph-map-pin mr-1"></i>{{ item.address }}</div>
+                                <div v-if="item.phone"><i class="ph-fill ph-phone mr-1"></i>{{ item.phone }}</div>
+                                <div v-if="item.email"><i class="ph-fill ph-envelope mr-1"></i>{{ item.email }}</div>
+                            </div>
+                            <div v-if="item.note" class="text-xs text-gray-500 bg-white/60 p-2 rounded-lg mt-2">{{ item.note }}</div>
+                        </div>
+                        
+                        <!-- Add Form (Only visible in Edit Mode) -->
+                        <div v-if="isEditingTravelInfo" class="bg-white border-2 border-dashed border-gray-200 rounded-xl p-4 shadow-sm">
+                            <div class="text-xs font-bold text-gray-400 mb-2 uppercase">Add Hotel Info</div>
+                            <input v-model="newHotel.name" placeholder="Hotel Name" class="w-full bg-gray-50 p-2 rounded-lg text-sm outline-none mb-2">
+                            <div class="grid grid-cols-2 gap-2 mb-2">
+                                <div>
+                                    <label class="text-[10px] text-gray-400">Check-in</label>
+                                    <input v-model="newHotel.checkIn" type="date" class="w-full bg-gray-50 p-2 rounded-lg text-sm outline-none">
+                                </div>
+                                <div>
+                                    <label class="text-[10px] text-gray-400">Check-out</label>
+                                    <input v-model="newHotel.checkOut" type="date" class="w-full bg-gray-50 p-2 rounded-lg text-sm outline-none">
+                                </div>
+                            </div>
+                            <input v-model="newHotel.address" placeholder="Address" class="w-full bg-gray-50 p-2 rounded-lg text-sm outline-none mb-2">
+                            <div class="grid grid-cols-2 gap-2 mb-2">
+                                <input v-model="newHotel.phone" placeholder="Phone" class="bg-gray-50 p-2 rounded-lg text-sm outline-none">
+                                <input v-model="newHotel.email" placeholder="Email" class="bg-gray-50 p-2 rounded-lg text-sm outline-none">
+                            </div>
+                            <textarea v-model="newHotel.note" rows="1" placeholder="Notes..." class="w-full bg-gray-50 p-2 rounded-lg text-sm outline-none mb-2"></textarea>
+                            <button @click="addInfoItem('hotel')" class="w-full bg-indigo-500 text-white py-2 rounded-lg font-bold text-sm hover:bg-indigo-600 transition">Add</button>
+                        </div>
+                    </div>
+
+                    <!-- Visit Places -->
+                    <div v-if="activeInfoTab === 'places'">
+                        <div v-for="(item, idx) in travelInfo.places" :key="idx" 
+                             class="p-3 rounded-xl border mb-2 flex items-center justify-between transition-all"
+                             :class="item.checked ? 'bg-gray-100 border-gray-200 opacity-50' : 'bg-green-50/50 border-green-100'">
+                            
+                            <div>
+                                <div class="font-bold text-gray-800" :class="{ 'line-through text-gray-400': item.checked }">{{ item.name }}</div>
+                                <div v-if="item.note" class="text-xs text-gray-500">{{ item.note }}</div>
+                            </div>
+                            
+                            <!-- Edit Mode: Delete Button -->
+                            <button v-if="isEditingTravelInfo" @click="removeInfoItem('places', idx)" class="text-gray-400 hover:text-red-500 p-2">
+                                <i class="ph-bold ph-trash"></i>
+                            </button>
+                            <!-- Read Mode: Check Button -->
+                            <button v-else @click="toggleCheck('places', idx)" class="p-2 rounded-full transition-colors active:scale-90" :class="item.checked ? 'text-green-500' : 'text-gray-300 hover:text-gray-400'">
+                                <i :class="item.checked ? 'ph-fill ph-check-circle' : 'ph-bold ph-circle'" class="text-2xl"></i>
+                            </button>
+                        </div>
+                        
+                        <!-- Add Form (Only visible in Edit Mode) -->
+                        <div v-if="isEditingTravelInfo" class="bg-white border-2 border-dashed border-gray-200 rounded-xl p-4 shadow-sm mt-4">
+                            <div class="text-xs font-bold text-gray-400 mb-2 uppercase">Add Place to Visit</div>
+                            <input v-model="newPlace.name" placeholder="Place Name" class="w-full bg-gray-50 p-2 rounded-lg text-sm outline-none mb-2">
+                            <textarea v-model="newPlace.note" rows="1" placeholder="Notes..." class="w-full bg-gray-50 p-2 rounded-lg text-sm outline-none mb-2"></textarea>
+                            <button @click="addInfoItem('places')" class="w-full bg-green-500 text-white py-2 rounded-lg font-bold text-sm hover:bg-green-600 transition">Add</button>
+                        </div>
+                    </div>
+
+                    <!-- Shopping List -->
+                    <div v-if="activeInfoTab === 'shopping'">
+                        <div v-for="(item, idx) in travelInfo.shopping" :key="idx" 
+                             class="p-3 rounded-xl border mb-2 flex items-center justify-between transition-all"
+                             :class="item.checked ? 'bg-gray-100 border-gray-200 opacity-50' : 'bg-purple-50/50 border-purple-100'">
+                            
+                            <div>
+                                <div class="font-bold text-gray-800" :class="{ 'line-through text-gray-400': item.checked }">{{ item.item }}</div>
+                                <div v-if="item.note" class="text-xs text-gray-500">{{ item.note }}</div>
+                            </div>
+                            
+                            <!-- Edit Mode: Delete Button -->
+                            <button v-if="isEditingTravelInfo" @click="removeInfoItem('shopping', idx)" class="text-gray-400 hover:text-red-500 p-2">
+                                <i class="ph-bold ph-trash"></i>
+                            </button>
+                            <!-- Read Mode: Check Button -->
+                            <button v-else @click="toggleCheck('shopping', idx)" class="p-2 rounded-full transition-colors active:scale-90" :class="item.checked ? 'text-green-500' : 'text-gray-300 hover:text-gray-400'">
+                                <i :class="item.checked ? 'ph-fill ph-check-circle' : 'ph-bold ph-circle'" class="text-2xl"></i>
+                            </button>
+                        </div>
+                        
+                        <!-- Add Form (Only visible in Edit Mode) -->
+                        <div v-if="isEditingTravelInfo" class="bg-white border-2 border-dashed border-gray-200 rounded-xl p-4 shadow-sm mt-4">
+                            <div class="text-xs font-bold text-gray-400 mb-2 uppercase">Add Shopping Item</div>
+                            <input v-model="newShop.item" placeholder="Item Name" class="w-full bg-gray-50 p-2 rounded-lg text-sm outline-none mb-2">
+                            <textarea v-model="newShop.note" rows="1" placeholder="Notes..." class="w-full bg-gray-50 p-2 rounded-lg text-sm outline-none mb-2"></textarea>
+                            <button @click="addInfoItem('shopping')" class="w-full bg-purple-500 text-white py-2 rounded-lg font-bold text-sm hover:bg-purple-600 transition">Add</button>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </transition>
+
+    <!-- Trip Settings Modal (Existing) -->
+    <transition name="modal">
+        <div v-if="showSettingsModal" class="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+            <div @click="closeSettingsModal" class="absolute inset-0 bg-black/30 backdrop-blur-sm transition-opacity"></div>
+            <div class="bg-white w-full sm:w-[400px] rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl relative z-50">
+                <div class="w-12 h-1.5 bg-gray-200 rounded-full mx-auto mb-6"></div>
+                <h3 class="text-xl font-bold mb-6 text-center">Trip Settings</h3>
+
+                <div class="space-y-6">
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-2">Start Date</label>
+                        <input v-model="settings.startDate" type="date" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-ios-sakura/50 transition text-lg">
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-2">Duration</label>
+                        <div class="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-xl p-2">
+                            <button @click="updateDayCount(-1)" class="w-12 h-12 bg-white rounded-lg shadow-sm text-gray-600 flex items-center justify-center active:bg-gray-100 disabled:opacity-50" :disabled="settings.dayCount <= 1">
+                                <i class="ph-bold ph-minus"></i>
+                            </button>
+                            <span class="text-xl font-bold text-gray-800">{{ settings.dayCount }} Days</span>
+                            <button @click="updateDayCount(1)" class="w-12 h-12 bg-white rounded-lg shadow-sm text-gray-600 flex items-center justify-center active:bg-gray-100">
+                                <i class="ph-bold ph-plus"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Open Travel Info Button (Edited Logic) -->
+                    <button @click="openTravelInfoModalFromSettings" class="w-full bg-gray-100 text-gray-700 py-3 rounded-xl font-bold flex items-center justify-center hover:bg-gray-200 transition">
+                        <i class="ph-bold ph-notebook mr-2"></i> Edit Travel Info
+                    </button>
+                    
+                    <div class="flex justify-between items-center pt-2 px-2">
+                        <button @click="resetData" class="text-red-500 text-sm font-medium">Reset All Data</button>
+                    </div>
+
+                    <div class="pt-2">
+                        <button @click="closeSettingsModal" class="w-full bg-ios-sakura text-white py-3.5 rounded-xl font-semibold shadow-lg shadow-ios-sakura/30 active:scale-95 transition">
+                            Done
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </transition>
+
+</div>
+
+<script>
+    const { createApp, ref, computed, onMounted, watch, nextTick } = Vue;
+
+    createApp({
+        setup() {
+            const currentDay = ref(0);
+            const showModal = ref(false);
+            const showSettingsModal = ref(false);
+            const showTravelInfoModal = ref(false); 
+            const isEditingTravelInfo = ref(false); // New state to toggle view/edit mode
+            const isEditing = ref(false);
+            
+            // New state for Daily Weather
+            const dailyWeather = ref(null);
+            const isLoadingDailyWeather = ref(false);
+            
+            // Map Logic State
+            const isMapView = ref(false);
+            const isMapLoading = ref(false);
+            let mapInstance = null;
+            let markersLayer = null;
+            let polylineLayer = null;
+            let userLocationMarker = null;
+
+            // Settings State
+            const todayStr = new Date().toISOString().split('T')[0];
+            const settings = ref({
+                startDate: todayStr,
+                dayCount: 4
+            });
+
+            // Travel Info Data (NEW)
+            const travelInfo = ref({
+                transport: [],
+                hotel: [],
+                places: [],
+                shopping: []
+            });
+            
+            // New Item Refs for Travel Info Forms
+            const activeInfoTab = ref('transport');
+            const newTransport = ref({ company: '', number: '', depPlace: '', depTime: '', arrPlace: '', arrTime: '', note: '' });
+            const newHotel = ref({ name: '', checkIn: '', checkOut: '', address: '', phone: '', email: '', note: '' });
+            const newPlace = ref({ name: '', note: '' });
+            const newShop = ref({ item: '', note: '' });
+
+            // Shopping Logic State
+            const newShoppingItem = ref('');
+            const expandedShoppingLists = ref([]); // Tracks which cards have expanded shopping lists
+
+            // Transport Options
+            const transportModes = [
+                { value: 'walk', label: 'Walk', icon: 'ph-person-simple-walk' },
+                { value: 'train', label: 'Train', icon: 'ph-train' },
+                { value: 'bus', label: 'Bus', icon: 'ph-bus' },
+                { value: 'car', label: 'Car/Taxi', icon: 'ph-taxi' },
+                { value: 'boat', label: 'Boat', icon: 'ph-boat' },
+                { value: 'none', label: 'None', icon: 'ph-prohibit' },
+            ];
+
+            // Default Data
+            const defaultItinerary = [
+                { id: 1, day: 0, time: '09:00', arrivalTime: '13:00', title: 'Fly to Tokyo', flightNumber: 'JL96', location: 'Haneda Airport Terminal 3', category: 'flight', note: 'Remember online check-in', shoppingList: [{text: 'Duty Free'}], transport: 'none' },
+                { id: 2, day: 0, time: '16:00', title: 'Hotel Check-in', location: 'Hotel Gracery Shinjuku', category: 'accommodation', note: 'Godzilla Hotel', transport: 'train' },
+                { id: 4, day: 1, time: '09:00', title: 'Senso-ji Temple', location: 'Kaminarimon Gate', category: 'sightseeing', note: 'Go early', transport: 'train' },
+                { id: 5, day: 1, time: '13:00', title: 'Skytree Shopping', location: 'Tokyo Skytree', category: 'sightseeing', note: 'Pokémon Center', shoppingList: [{text: 'Pokemon Plush'}, {text: 'Tokyo Banana'}], transport: 'walk' },
+                { id: 7, day: 2, time: '08:00', title: 'Disneyland', location: 'Tokyo Disneyland', category: 'sightseeing', note: 'All day', shoppingList: [], transport: 'train' },
+                { id: 8, day: 3, time: '10:00', title: 'Tsukiji Brunch', location: 'Tsukiji Outer Market', category: 'food', note: 'Seafood Bowl', transport: 'train' }
+            ];
+
+            const itinerary = ref([]);
+
+            const form = ref({
+                id: null,
+                day: 0,
+                time: '',
+                title: '',
+                location: '',
+                category: 'sightseeing',
+                note: '',
+                coords: null,
+                flightNumber: '',
+                arrivalTime: '',
+                shoppingList: [],
+                transport: 'train' // Default transport
+            });
+
+            // Load data from LocalStorage
+            onMounted(() => {
+                const savedData = localStorage.getItem('tokyoTripData');
+                const savedSettings = localStorage.getItem('tokyoTripSettings');
+                const savedInfo = localStorage.getItem('tokyoTripInfo'); // Load Travel Info
+                
+                if (savedData) {
+                    itinerary.value = JSON.parse(savedData);
+                } else {
+                    itinerary.value = defaultItinerary;
+                }
+
+                if (savedSettings) {
+                    settings.value = JSON.parse(savedSettings);
+                }
+
+                if (savedInfo) {
+                    const loadedInfo = JSON.parse(savedInfo);
+                    // Ensure 'checked' property exists for legacy data
+                    ['transport', 'hotel', 'places', 'shopping'].forEach(cat => {
+                        if (loadedInfo[cat]) {
+                            loadedInfo[cat] = loadedInfo[cat].map(item => ({ ...item, checked: !!item.checked }));
+                        }
+                    });
+                    travelInfo.value = loadedInfo;
+                }
+            });
+
+            const computedDays = computed(() => {
+                const daysArr = [];
+                const start = new Date(settings.value.startDate);
+                for (let i = 0; i < settings.value.dayCount; i++) {
+                    const d = new Date(start);
+                    d.setDate(start.getDate() + i);
+                    daysArr.push({
+                        index: i,
+                        dateObj: d,
+                        dateStr: `${d.getMonth() + 1}/${d.getDate()}`,
+                        fullDate: d.toISOString().split('T')[0]
+                    });
+                }
+                return daysArr;
+            });
+
+            const filteredEvents = computed(() => {
+                return itinerary.value
+                    .filter(e => e.day === currentDay.value)
+                    .sort((a, b) => a.time.localeCompare(b.time));
+            });
+
+            // Helper Functions (Defined BEFORE Watchers)
+            const getWeekday = (dayIndex) => {
+                if (!computedDays.value[dayIndex]) return '';
+                const d = computedDays.value[dayIndex].dateObj;
+                const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+                return weekdays[d.getDay()];
+            };
+
+            const getFullDate = (dayIndex) => {
+                if (!computedDays.value[dayIndex]) return '';
+                const d = computedDays.value[dayIndex].dateObj;
+                const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+            };
+
+            const formatTime = (timeStr) => timeStr;
+
+            const getCategoryColor = (category) => {
+                const colors = {
+                    sightseeing: 'bg-ios-sakura',
+                    accommodation: 'bg-indigo-500',
+                    food: 'bg-orange-400',
+                    flight: 'bg-blue-500',
+                    transport: 'bg-blue-500',
+                    other: 'bg-gray-500',
+                    default: 'bg-gray-400'
+                };
+                return colors[category] || colors.default;
+            };
+
+            const getCategoryHex = (category) => {
+                 const colors = {
+                    sightseeing: '#FF99AC', 
+                    accommodation: '#6366f1',
+                    food: '#fb923c',
+                    flight: '#3b82f6', 
+                    transport: '#3b82f6',
+                    other: '#6b7280', 
+                    default: '#9ca3af'
+                };
+                return colors[category] || colors.default;
+            }
+
+            const getTransportIcon = (transportValue) => {
+                const mode = transportModes.find(m => m.value === transportValue);
+                return mode ? mode.icon : 'ph-question';
+            };
+
+            const openGoogleMap = (location) => {
+                if(!location) return;
+                const query = encodeURIComponent(location);
+                window.open(`https://www.google.com/maps/search/?api=1&query=${query}`, '_blank');
+            };
+            
+            // Updated to use both Location and Title
+            const openGemini = (event) => {
+                const location = event.location || '';
+                const title = event.title || '';
+                
+                if(!location && !title) return;
+
+                // Combine location and title for a richer search context
+                const searchQuery = `${location} ${title}`.trim();
+                const prompt = `Tell me about history, features, and opening hours for "${searchQuery}". Please output in English.`;
+                
+                const url = `https://gemini.google.com/app?q=${encodeURIComponent(prompt)}`;
+                window.open(url, '_blank');
+            };
+            
+            const hasShoppingItems = (event) => {
+                return event.shoppingList && event.shoppingList.length > 0;
+            };
+
+            const isListExpanded = (id) => {
+                return expandedShoppingLists.value.includes(id);
+            };
+
+            const toggleShoppingList = (id) => {
+                const idx = expandedShoppingLists.value.indexOf(id);
+                if (idx === -1) {
+                    expandedShoppingLists.value.push(id);
+                } else {
+                    expandedShoppingLists.value.splice(idx, 1);
+                }
+            };
+
+            // Travel Info Modal Logic
+            const openTravelInfoModal = () => {
+                isEditingTravelInfo.value = false; // View mode by default
+                showTravelInfoModal.value = true;
+            };
+            const closeTravelInfoModal = () => showTravelInfoModal.value = false;
+            
+            const openTravelInfoModalFromSettings = () => {
+                closeSettingsModal();
+                isEditingTravelInfo.value = true; // Edit mode directly
+                showTravelInfoModal.value = true;
+            };
+
+            const getTabLabel = (tab) => {
+                const labels = { transport: 'Transport', hotel: 'Hotel', places: 'Places', shopping: 'Shopping' };
+                return labels[tab];
+            };
+
+            const addInfoItem = (category) => {
+                let newItem = {};
+                if (category === 'transport') {
+                    if (!newTransport.value.company && !newTransport.value.number) return;
+                    newItem = { ...newTransport.value, checked: false };
+                    newTransport.value = { company: '', number: '', depPlace: '', depTime: '', arrPlace: '', arrTime: '', note: '' };
+                } else if (category === 'hotel') {
+                    if (!newHotel.value.name) return;
+                    newItem = { ...newHotel.value, checked: false };
+                    newHotel.value = { name: '', checkIn: '', checkOut: '', address: '', phone: '', email: '', note: '' };
+                } else if (category === 'places') {
+                    if (!newPlace.value.name) return;
+                    newItem = { ...newPlace.value, checked: false };
+                    newPlace.value = { name: '', note: '' };
+                } else if (category === 'shopping') {
+                    if (!newShop.value.item) return;
+                    newItem = { ...newShop.value, checked: false };
+                    newShop.value = { item: '', note: '' };
+                }
+                travelInfo.value[category].push(newItem);
+            };
+
+            const removeInfoItem = (category, index) => {
+                if (confirm('Delete this item?')) {
+                    travelInfo.value[category].splice(index, 1);
+                }
+            };
+
+            const toggleCheck = (category, index) => {
+                travelInfo.value[category][index].checked = !travelInfo.value[category][index].checked;
+            };
+
+            // --- DATA LOGIC: Geocoding & Weather ---
+
+            const fetchGeocoding = async (event) => {
+                if(!event.location) return;
+                try {
+                    const geoRes = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(event.location)}`);
+                    const geoData = await geoRes.json();
+                    
+                    if (geoData && geoData.length > 0) {
+                        // Update Event with Coords permanently
+                        const mainEventIndex = itinerary.value.findIndex(e => e.id === event.id);
+                        if(mainEventIndex !== -1) {
+                            itinerary.value[mainEventIndex].coords = { 
+                                lat: geoData[0].lat, 
+                                lon: geoData[0].lon 
+                            };
+                        }
+                    }
+                } catch (e) {
+                    console.error("Geocoding failed", e);
+                }
+            };
+
+            const updateDailyWeather = async () => {
+                isLoadingDailyWeather.value = true;
+                dailyWeather.value = null;
+
+                try {
+                    // 1. Determine Location: First event with coords or default to Tokyo
+                    let lat = 35.6895; // Tokyo default
+                    let lon = 139.6917;
+                    let locName = 'Tokyo';
+
+                    // Try to find first event with valid coords in current day
+                    const events = filteredEvents.value;
+                    const validEvent = events.find(e => e.coords && e.coords.lat);
+                    
+                    if (validEvent) {
+                        lat = validEvent.coords.lat;
+                        lon = validEvent.coords.lon;
+                        locName = validEvent.location.split(' ')[0].substring(0, 10); // Simple truncated name
+                    } else if (events.length > 0 && events[0].location) {
+                         // If we have event but no coords yet, we might be racing with geocoding.
+                         // For now, let's wait for geocoding to finish (watcher will re-trigger)
+                         // OR we can just default to Tokyo if geocoding fails.
+                    }
+
+                    // 2. Determine Date
+                    const targetDateStr = computedDays.value[currentDay.value].fullDate;
+
+                    // 3. Fetch Weather - Changed to Fahrenheit
+                    const weatherRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=weathercode,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min&timezone=Asia%2FTokyo&start_date=${targetDateStr}&end_date=${targetDateStr}&temperature_unit=fahrenheit`);
+                    const weatherJson = await weatherRes.json();
+
+                    if (weatherJson.daily) {
+                        dailyWeather.value = {
+                            locationName: locName,
+                            temperature_2m_max: weatherJson.daily.temperature_2m_max[0],
+                            temperature_2m_min: weatherJson.daily.temperature_2m_min[0],
+                            apparent_temperature_max: weatherJson.daily.apparent_temperature_max[0],
+                            apparent_temperature_min: weatherJson.daily.apparent_temperature_min[0],
+                            weathercode: weatherJson.daily.weathercode[0]
+                        };
+                    }
+
+                } catch (error) {
+                    console.error("Weather fetch failed", error);
+                } finally {
+                    isLoadingDailyWeather.value = false;
+                }
+            };
+
+            const forceRefreshWeather = () => {
+                updateDailyWeather();
+            };
+
+            const getWeatherIcon = (code) => {
+                const icons = {
+                    0: 'ph-sun', 1: 'ph-sun-cloud', 2: 'ph-cloud-sun', 3: 'ph-cloud',
+                    45: 'ph-cloud-fog', 48: 'ph-cloud-fog',
+                    51: 'ph-cloud-drizzle', 53: 'ph-cloud-drizzle', 55: 'ph-cloud-drizzle',
+                    61: 'ph-cloud-rain', 63: 'ph-cloud-rain', 65: 'ph-cloud-rain',
+                    71: 'ph-cloud-snow', 73: 'ph-cloud-snow', 75: 'ph-cloud-snow',
+                    80: 'ph-cloud-rain', 81: 'ph-cloud-rain', 82: 'ph-cloud-rain',
+                    95: 'ph-cloud-lightning', 96: 'ph-cloud-lightning', 99: 'ph-cloud-lightning',
+                };
+                return icons[code] || 'ph-cloud'; 
+            };
+
+            // ... (Rest of logic: Map, Modal, CRUD is same as before) ...
+            
+            // --- MAP LOGIC ---
+            const toggleView = () => {
+                isMapView.value = !isMapView.value;
+                if (isMapView.value) {
+                    nextTick(() => {
+                        initMap();
+                    });
+                }
+            };
+
+            const initMap = () => {
+                if (!mapInstance) {
+                    mapInstance = L.map('map').setView([35.6895, 139.6917], 13);
+                    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                        attribution: '&copy; OpenStreetMap &copy; CARTO',
+                        subdomains: 'abcd',
+                        maxZoom: 20
+                    }).addTo(mapInstance);
+                    markersLayer = L.layerGroup().addTo(mapInstance);
+                    polylineLayer = L.layerGroup().addTo(mapInstance);
+                } else {
+                     mapInstance.invalidateSize(); 
+                }
+                updateMap();
+                locateUser();
+            };
+
+            const updateMap = () => {
+                if (!mapInstance || !markersLayer) return;
+                markersLayer.clearLayers();
+                polylineLayer.clearLayers();
+                const points = [];
+                const eventsWithCoords = filteredEvents.value.filter(e => e.coords && e.coords.lat);
+                eventsWithCoords.forEach((event, index) => {
+                    const { lat, lon } = event.coords;
+                    const point = [lat, lon];
+                    points.push(point);
+                    const color = getCategoryHex(event.category);
+                    const iconHtml = `<div class="marker-pin" style="background-color: ${color}"></div><span class="marker-number">${index + 1}</span>`;
+                    const customIcon = L.divIcon({ className: 'custom-div-icon', html: iconHtml, iconSize: [30, 42], iconAnchor: [15, 42] });
+                    L.marker(point, { icon: customIcon }).addTo(markersLayer).bindPopup(`<div class="font-sans text-center"><div class="font-bold text-sm mb-1">${event.time}</div><div class="font-bold text-base text-gray-800">${event.title}</div><div class="text-xs text-gray-500">${event.location}</div></div>`);
+                });
+                if (points.length > 1) L.polyline(points, { color: '#8E8E93', weight: 2, opacity: 0.6, dashArray: '5, 10' }).addTo(polylineLayer);
+                if (points.length > 0) mapInstance.fitBounds(points, { padding: [50, 50] });
+            };
+
+            const locateUser = () => {
+                if (!navigator.geolocation) return;
+                if (userLocationMarker) mapInstance.removeLayer(userLocationMarker);
+                navigator.geolocation.getCurrentPosition((position) => {
+                    const lat = position.coords.latitude;
+                    const lng = position.coords.longitude;
+                    const userIcon = L.divIcon({ className: 'bg-transparent border-none', html: '<div class="user-location-marker"></div>', iconSize: [20, 20], iconAnchor: [10, 10] });
+                    userLocationMarker = L.marker([lat, lng], { icon: userIcon }).addTo(mapInstance);
+                }, (error) => console.log("Location access denied or error"));
+            };
+
+            const changeDay = (index) => {
+                currentDay.value = index;
+                if(isMapView.value) setTimeout(() => updateMap(), 100);
+            }
+
+            // Modal & CRUD logic
+            const openAddModal = () => {
+                isEditing.value = false;
+                form.value = { 
+                    id: Date.now(), 
+                    day: currentDay.value, 
+                    time: '12:00', 
+                    title: '', 
+                    location: '', 
+                    category: 'sightseeing', 
+                    note: '', 
+                    coords: null, 
+                    flightNumber: '', 
+                    arrivalTime: '', 
+                    shoppingList: [],
+                    transport: 'train'
+                };
+                newShoppingItem.value = '';
+                showModal.value = true;
+            };
+            const editEvent = (event) => {
+                isEditing.value = true;
+                form.value = JSON.parse(JSON.stringify(event));
+                // Ensure transport has a value for legacy data
+                if (!form.value.transport) form.value.transport = 'train';
+                newShoppingItem.value = '';
+                if (!form.value.shoppingList) form.value.shoppingList = [];
+                showModal.value = true;
+            };
+            const closeModal = () => showModal.value = false;
+            const openSettingsModal = () => showSettingsModal.value = true;
+            const closeSettingsModal = () => showSettingsModal.value = false;
+            const updateDayCount = (delta) => {
+                const newCount = settings.value.dayCount + delta;
+                if (newCount >= 1) settings.value.dayCount = newCount;
+            };
+            const addDay = () => {
+                settings.value.dayCount++;
+                setTimeout(() => currentDay.value = settings.value.dayCount - 1, 100);
+            };
+            
+            const addShoppingItem = () => {
+                if(newShoppingItem.value.trim()) {
+                    if(!form.value.shoppingList) form.value.shoppingList = [];
+                    form.value.shoppingList.push({ text: newShoppingItem.value.trim() });
+                    newShoppingItem.value = '';
+                }
+            };
+            const removeShoppingItem = (index) => form.value.shoppingList.splice(index, 1);
+
+            const saveEvent = () => {
+                if (!form.value.title) { alert('Please enter a title'); return; }
+                if (isEditing.value) {
+                    const oldEvent = itinerary.value.find(e => e.id === form.value.id);
+                    if (oldEvent && oldEvent.location !== form.value.location) {
+                        form.value.coords = null; // Clear coords on edit location
+                    }
+                    const index = itinerary.value.findIndex(e => e.id === form.value.id);
+                    if (index !== -1) itinerary.value[index] = { ...form.value };
+                } else {
+                    itinerary.value.push({ ...form.value });
+                }
+                closeModal();
+            };
+            const deleteEvent = () => {
+                if (confirm('Delete this event?')) {
+                    itinerary.value = itinerary.value.filter(e => e.id !== form.value.id);
+                    closeModal();
+                }
+            };
+            const resetData = () => {
+                if(confirm('Are you sure you want to reset?')) {
+                    itinerary.value = [...defaultItinerary];
+                    settings.value = { startDate: todayStr, dayCount: 4 };
+                    travelInfo.value = { transport: [], hotel: [], places: [], shopping: [] }; // Reset Info
+                    currentDay.value = 0;
+                    closeSettingsModal();
+                }
+            }
+
+            // WATCHERS MOVED HERE (AFTER Function Definitions)
+            // Auto save watcher
+            watch(itinerary, (newVal) => {
+                localStorage.setItem('tokyoTripData', JSON.stringify(newVal));
+            }, { deep: true });
+
+            watch(settings, (newVal) => {
+                localStorage.setItem('tokyoTripSettings', JSON.stringify(newVal));
+                if (currentDay.value >= newVal.dayCount) {
+                    currentDay.value = newVal.dayCount - 1;
+                }
+            }, { deep: true });
+
+            // Watch for Travel Info changes
+            watch(travelInfo, (newVal) => {
+                localStorage.setItem('tokyoTripInfo', JSON.stringify(newVal));
+            }, { deep: true });
+
+            // Watchers for Geocoding (Map) AND Weather
+            watch(filteredEvents, async (newEvents) => {
+                // 1. Geocoding for Map (Still need this for map coords)
+                for (const event of newEvents) {
+                    if (event.location && !event.coords) {
+                        await fetchGeocoding(event);
+                    }
+                }
+                // 2. Update Map Markers
+                if (isMapView.value) updateMap();
+
+                // 3. Fetch Daily Weather (Based on first event location)
+                updateDailyWeather();
+
+            }, { immediate: true, deep: true });
+            
+            // Watch current day change to update weather
+            watch(currentDay, () => {
+                updateDailyWeather();
+            });
+            
+            // Watch start date change to update weather
+            watch(() => settings.value.startDate, () => {
+                dailyWeather.value = null; // Clear cache
+                updateDailyWeather();
+            });
+
+            return {
+                currentDay, computedDays, filteredEvents, showModal, showSettingsModal, isEditing, form, settings,
+                dailyWeather, isLoadingDailyWeather, formatTime, getCategoryColor, openGoogleMap,
+                openAddModal, editEvent, closeModal, openSettingsModal, closeSettingsModal,
+                updateDayCount, addDay, saveEvent, deleteEvent, resetData, getWeatherIcon, getWeekday, getFullDate, changeDay,
+                isMapView, toggleView, isMapLoading, locateUser,
+                newShoppingItem, addShoppingItem, removeShoppingItem, hasShoppingItems,
+                expandedShoppingLists, isListExpanded, toggleShoppingList, forceRefreshWeather,
+                openGemini, transportModes, getTransportIcon,
+                // Travel Info Returns
+                showTravelInfoModal, openTravelInfoModal, closeTravelInfoModal, openTravelInfoModalFromSettings,
+                activeInfoTab, getTabLabel, travelInfo, addInfoItem, removeInfoItem, toggleCheck,
+                newTransport, newHotel, newPlace, newShop, isEditingTravelInfo
+            };
+        }
+    }).mount('#app');
+</script>
+
+</body>
+</html>
